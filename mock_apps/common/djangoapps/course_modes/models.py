@@ -1,0 +1,2 @@
+class CourseMode:
+    HONOR = 'honor'
