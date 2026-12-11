@@ -17,7 +17,7 @@ from rest_framework.test import APIClient
 
 from edx_courses_api import views
 from xmodule.modulestore import ModuleStoreEnum
-from xmodule.modulestore.exceptions import DuplicateCourseError
+from xmodule.modulestore.exceptions import DuplicateCourseError, ItemNotFoundError
 
 COURSE = 'course-v1:edX+DemoX+Demo_Course'
 VIDEO = 'block-v1:edX+DemoX+Demo_Course+type@video+block@intro'
@@ -393,3 +393,9 @@ def test_first_transcript_without_a_file(client, admin_user, video):
     upload.assert_not_called()
     assert not block.saved
 
+
+def test_transcript_for_a_video_that_does_not_exist(client):
+    with mock.patch.object(views, 'modulestore') as store:
+        store.return_value.get_item.side_effect = ItemNotFoundError(VIDEO)
+        res = client.post(TRANSCRIPT_URL, {'file': SimpleUploadedFile('fr.srt', SRT)}, format='multipart')
+    assert res.status_code == 404

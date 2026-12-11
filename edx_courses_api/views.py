@@ -21,7 +21,7 @@ from django.core.files.storage import FileSystemStorage
 from openedx.core.djangoapps.content.course_overviews.models import CourseOverview
 from cms.djangoapps.contentstore.views.course import create_new_course_in_store
 from cms.djangoapps.contentstore.utils import delete_course
-from xmodule.modulestore.exceptions import DuplicateCourseError
+from xmodule.modulestore.exceptions import DuplicateCourseError, ItemNotFoundError
 from xmodule.modulestore import ModuleStoreEnum
 from opaque_keys.edx.keys import CourseKey, UsageKey
 
@@ -295,8 +295,10 @@ def studio_transcript(request, course_key_string, usage_key_string):
     POST /sn-api/courses/<course_key>/xblock/<xblock_id>/handler/studio_transcript/translation/
     """
     usage_key = UsageKey.from_string(usage_key_string)
-    # TODO: catch `xmodule.modulestore.exceptions.ItemNotFoundError` for when item with usage_key does not exist.
-    descriptor = modulestore().get_item(usage_key)
+    try:
+        descriptor = modulestore().get_item(usage_key)
+    except ItemNotFoundError:
+        raise Http404
     user = User.objects.get(username=USERNAME)
     # Studio does this before it runs any block handler. Without it the block has no
     # video_config service, and on Verawood studio_transcript answers with an error.
