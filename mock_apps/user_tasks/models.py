@@ -6,4 +6,5 @@ class UserTaskStatus:
 
 
 class UserTaskArtifact:
-    pass
+    class DoesNotExist(Exception):
+        pass

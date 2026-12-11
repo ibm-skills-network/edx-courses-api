@@ -175,6 +175,44 @@ def test_export_status_when_failed(client, latest_task):
     assert res.json() == {'ExportStatus': -1, 'ExportError': {'raw_error_msg': 'bad olx'}}
 
 
+def test_export_status_before_the_task_exists(client):
+    with mock.patch.object(views.UserTaskStatus, 'objects', create=True) as statuses:
+        statuses.filter.return_value.order_by.return_value.first.return_value = None
+        res = client.get(f'/{COURSE}/export_status/')
+    assert res.json() == {'ExportStatus': 0}
+
+
+@pytest.mark.parametrize('completed_steps, export_status', [(0, 1), (1, 2), (5, 2)])
+def test_export_status_while_running(client, latest_task, completed_steps, export_status):
+    latest_task.state = 'In Progress'
+    latest_task.completed_steps = completed_steps
+    assert client.get(f'/{COURSE}/export_status/').json() == {'ExportStatus': export_status}
+
+
+def test_export_status_when_done_on_local_storage(client, latest_task):
+    # Studio without S3 keeps exports on disk. glados then downloads through export_output.
+    latest_task.state = views.UserTaskStatus.SUCCEEDED
+    artifact = mock.Mock()
+    artifact.file.storage = views.FileSystemStorage()
+    with mock.patch.object(views.UserTaskArtifact, 'objects', create=True) as artifacts:
+        artifacts.get.return_value = artifact
+        res = client.get(f'/{COURSE}/export_status/')
+    assert res.json() == {'ExportStatus': 3, 'ExportOutput': f'/export_output_handler/{COURSE}'}
+
+
+@pytest.mark.parametrize('state, completed_steps, errors, expected', [
+    ('Failed', 1, [mock.Mock(text='plain text, not JSON')],
+     {'ExportStatus': -2, 'ExportError': 'plain text, not JSON'}),
+    ('Canceled', 0, [], {'ExportStatus': -1}),
+])
+def test_export_status_when_stopped(client, latest_task, state, completed_steps, errors, expected):
+    latest_task.state = state
+    latest_task.completed_steps = completed_steps
+    with mock.patch.object(views.UserTaskArtifact, 'objects', create=True) as artifacts:
+        artifacts.filter.return_value = errors
+        assert client.get(f'/{COURSE}/export_status/').json() == expected
+
+
 def test_export_output(client, latest_task):
     latest_task.state = views.UserTaskStatus.SUCCEEDED
     artifact = mock.Mock()
@@ -197,6 +235,13 @@ def test_export_output(client, latest_task):
 def test_export_output_before_the_export_finished(client, latest_task):
     latest_task.state = 'In Progress'
     assert client.get(f'/{COURSE}/export_output/').status_code == 404
+
+
+def test_export_output_when_the_archive_is_gone(client, latest_task):
+    latest_task.state = views.UserTaskStatus.SUCCEEDED
+    with mock.patch.object(views.UserTaskArtifact, 'objects', create=True) as artifacts:
+        artifacts.get.side_effect = views.UserTaskArtifact.DoesNotExist
+        assert client.get(f'/{COURSE}/export_output/').status_code == 404
 
 
 # --- studio_transcript ---
